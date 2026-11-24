@@ -13,6 +13,7 @@ import {
   Filter,
   ChevronDown,
   ArrowRight,
+  Share2,
   CircleCheck as CheckCircle
 } from 'lucide-react';
 
@@ -43,10 +44,83 @@ function openWhatsApp(jobTitle: string) {
 
 function JobCard({ job }: { job: Job }) {
   const [expanded, setExpanded] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const shareUrl = `https://clariontf.com/jobs#apply-${job.id}`;
+  const shareText = [
+    `Job Opening: ${job.title}`,
+    `Location: ${job.location}`,
+    `Employment: ${job.type}`,
+    job.experience_required && `Experience: ${job.experience_required}`,
+    job.salary_range && `Salary: ₹${job.salary_range}`,
+    'View details and apply:'
+  ].filter(Boolean).join('\n');
+  const url = encodeURIComponent(shareUrl);
+  const message = encodeURIComponent(`${shareText}\n${shareUrl}`);
+  const platforms = [
+    ['WhatsApp', `https://wa.me/?text=${message}`],
+    ['LinkedIn', `https://www.linkedin.com/sharing/share-offsite/?url=${url}`],
+    ['Facebook', `https://www.facebook.com/sharer/sharer.php?u=${url}`],
+    ['Telegram', `https://t.me/share/url?url=${url}&text=${encodeURIComponent(shareText)}`],
+    ['X (Twitter)', `https://twitter.com/intent/tweet?url=${url}&text=${encodeURIComponent(`Job Opening: ${job.title}`)}`],
+    ['Email', `mailto:?subject=${encodeURIComponent(`Job Opening: ${job.title}`)}&body=${message}`]
+  ];
+
+  function trackShare(platform: string) {
+    window.gtag?.('event', 'job_share_click', {
+      event_category: 'engagement', event_label: job.title,
+      job_id: job.id, platform
+    });
+  }
+
+  async function shareJob() {
+    setCopied(false);
+    setCopyFailed(false);
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: job.title, text: shareText, url: shareUrl });
+        trackShare('native');
+        return;
+      } catch (error) {
+        if (error instanceof Error && error.name === 'AbortError') return;
+      }
+    }
+    setShareOpen((open) => !open);
+  }
+
+  useEffect(() => {
+    function openSharedJob() {
+      if (window.location.hash !== `#apply-${job.id}`) return;
+      setExpanded(true);
+      requestAnimationFrame(() => {
+        document.getElementById(`apply-${job.id}`)?.scrollIntoView({ block: 'start' });
+      });
+    }
+    openSharedJob();
+    window.addEventListener('hashchange', openSharedJob);
+    return () => window.removeEventListener('hashchange', openSharedJob);
+  }, [job.id]);
+
+  useEffect(() => {
+    if (!shareOpen) return;
+    function closeOutside(event: MouseEvent) {
+      if (event.target instanceof Node && !document.getElementById(`share-${job.id}`)?.contains(event.target)) setShareOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') setShareOpen(false);
+    }
+    document.addEventListener('click', closeOutside);
+    document.addEventListener('keydown', closeOnEscape);
+    return () => {
+      document.removeEventListener('click', closeOutside);
+      document.removeEventListener('keydown', closeOnEscape);
+    };
+  }, [shareOpen, job.id]);
 
   return (
     <div
-      className="bg-white rounded-xl shadow-card border border-slate-100 hover:border-brand-200 transition-all duration-300 overflow-hidden"
+      className="bg-white rounded-xl shadow-card border border-slate-100 hover:border-brand-200 transition-all duration-300 overflow-hidden scroll-mt-28"
       id={`apply-${job.id}`}
     >
       <div className="p-6">
@@ -183,7 +257,7 @@ function JobCard({ job }: { job: Job }) {
           </div>
         )}
 
-        <div className="flex items-center justify-between mt-5 pt-4 border-t border-slate-100">
+        <div className="flex flex-wrap items-center justify-between gap-3 mt-5 pt-4 border-t border-slate-100">
           <button
             onClick={() => {
   if (!expanded) {
@@ -206,6 +280,34 @@ function JobCard({ job }: { job: Job }) {
             />
           </button>
 
+          <div className="flex flex-wrap items-center gap-2">
+            <div id={`share-${job.id}`}>
+              <button type="button" onClick={shareJob} aria-expanded={shareOpen}
+                className="inline-flex items-center gap-2 text-sm font-semibold px-4 py-2.5 rounded-lg border"
+                style={{ color: '#048DD1', borderColor: '#048DD1' }}>
+                <Share2 size={15} /> Share
+              </button>
+              {shareOpen && (
+                <div className="mt-2 flex flex-wrap gap-2 p-3 border rounded-lg bg-white">
+                  {platforms.map(([name, href]) => (
+                    <a key={name} href={href} target={name === 'Email' ? undefined : '_blank'}
+                      rel="noopener noreferrer" onClick={() => trackShare(name)}
+                      className="px-3 py-2 text-sm rounded-md bg-slate-50 text-slate-700 hover:bg-slate-100">{name}</a>
+                  ))}
+                  <button type="button" className="px-3 py-2 text-sm rounded-md bg-slate-50 text-slate-700"
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(shareUrl);
+                        setCopied(true);
+                        setCopyFailed(false);
+                        trackShare('copy_link');
+                      } catch { setCopyFailed(true); }
+                    }}>Copy Link</button>
+                  {copied && <p role="status" className="w-full text-sm text-emerald-700">Link copied!</p>}
+                  {copyFailed && <input readOnly value={shareUrl} aria-label="Job link to copy manually" onFocus={(e) => e.target.select()} className="w-full text-sm border rounded p-2" />}
+                </div>
+              )}
+            </div>
           <button
             onClick={() => openWhatsApp(job.title)}
             className="inline-flex items-center gap-2 text-sm font-semibold px-5 py-2.5 rounded-lg transition-all duration-300 hover:-translate-y-0.5"
@@ -216,6 +318,7 @@ function JobCard({ job }: { job: Job }) {
           >
             Apply Now <ArrowRight size={14} />
           </button>
+          </div>
         </div>
       </div>
     </div>
@@ -235,6 +338,18 @@ export default function JobsPage() {
       return response.json();
     }).then(({ jobs }) => setJobs(jobs)).catch(console.error).finally(() => setLoading(false));
   }, []);
+
+  const [sharedJobMissing, setSharedJobMissing] = useState(false);
+  useEffect(() => {
+    if (loading) return;
+    function checkSharedJob() {
+      const hash = window.location.hash;
+      setSharedJobMissing(hash.startsWith('#apply-') && !jobs.some((job) => hash === `#apply-${job.id}`));
+    }
+    checkSharedJob();
+    window.addEventListener('hashchange', checkSharedJob);
+    return () => window.removeEventListener('hashchange', checkSharedJob);
+  }, [loading, jobs]);
 
   const types = [ALL, ...Array.from(new Set(jobs.map((j) => j.type)))];
 
@@ -274,6 +389,7 @@ export default function JobsPage() {
               } found`}
         </p>
 
+        {sharedJobMissing && <p role="status" className="mb-4 text-sm text-slate-600">This job may no longer be available. Browse the current openings below.</p>}
         <div className="grid gap-5">
           {filtered.map((job) => (
             <JobCard key={job.id} job={job} />
